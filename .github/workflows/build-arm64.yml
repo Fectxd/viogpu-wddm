@@ -10,7 +10,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build viogpu3d ARM64 Win11 Release
         shell: cmd
-        run: build.bat viogpu3d ARM64 Win11 Release /Rebuild || (type build_viogpu3d_Win11_ARM64_Release.log & exit /b 1)
+        run: |
+          rem InfVerif/ApiValidator on the runner cannot load their x86 DLLs; the sys links before them
+          call build.bat viogpu3d ARM64 Win11 Release /Rebuild
+          dir /s /b viogpu3d\objfre_win11_arm64\arm64\viogpu3d.sys || exit /b 1
+          exit /b 0
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
