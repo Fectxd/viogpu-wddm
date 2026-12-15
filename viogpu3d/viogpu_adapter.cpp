@@ -1545,7 +1545,7 @@ NTSTATUS VioGpuAdapter::Escape(_In_ CONST DXGKARG_ESCAPE *pEscape)
                 KIRQL irql;
                 KeAcquireSpinLock(&m_PendingCreateLock, &irql);
                 pVioGpuEscape->ShmemInfo.TotalBytes = m_VioDev.shmem.available ? m_VioDev.shmem.length : 0;
-                pVioGpuEscape->ShmemInfo.UsedBytes = (ULONGLONG)m_ShmemUsedPages << PAGE_SHIFT;
+                pVioGpuEscape->ShmemInfo.UsedBytes = (ULONGLONG)m_ShmemUsedPages << 14 /* 16K shmem units */;
                 KeReleaseSpinLock(&m_PendingCreateLock, irql);
                 break;
             }
@@ -3847,9 +3847,15 @@ VioGpuAllocation *VioGpuAdapter::CookieMapLookup(ULONGLONG cookie)
     return found;
 }
 
+// UTM fork: Apple Silicon hosts map the hostmem BAR with 16K pages.  Hand
+// out shmem windows in 16K units so every blob starts on a host page and no
+// two blobs share one, letting QEMU map them without a 4K IPA granule.
+#define VIOGPU_SHMEM_SHIFT 14
+#define VIOGPU_SHMEM_UNIT  (1ull << VIOGPU_SHMEM_SHIFT)
+
 ULONGLONG VioGpuAdapter::ShmemAlloc(SIZE_T size)
 {
-    ULONG pages = (ULONG)((size + PAGE_SIZE - 1) >> PAGE_SHIFT);
+    ULONG pages = (ULONG)((size + VIOGPU_SHMEM_UNIT - 1) >> VIOGPU_SHMEM_SHIFT);
     if (pages == 0)
     {
         pages = 1;
@@ -3863,7 +3869,7 @@ ULONGLONG VioGpuAdapter::ShmemAlloc(SIZE_T size)
             KeReleaseSpinLock(&m_PendingCreateLock, irql);
             return (ULONGLONG)-1;
         }
-        ULONG pageCount = (ULONG)(m_VioDev.shmem.length >> PAGE_SHIFT);
+        ULONG pageCount = (ULONG)(m_VioDev.shmem.length >> VIOGPU_SHMEM_SHIFT);
         ULONG bytes = ((pageCount + 31) / 32) * sizeof(ULONG);
         m_ShmemBitmapBuffer = (PULONG)ExAllocatePoolZero(NonPagedPoolNx, bytes, VIOGPUTAG);
         if (m_ShmemBitmapBuffer == NULL)
@@ -3902,17 +3908,17 @@ ULONGLONG VioGpuAdapter::ShmemAlloc(SIZE_T size)
         DbgPrint(TRACE_LEVEL_ERROR, ("%s no space for %zu bytes\n", __FUNCTION__, size));
         return (ULONGLONG)-1;
     }
-    return (ULONGLONG)index << PAGE_SHIFT;
+    return (ULONGLONG)index << VIOGPU_SHMEM_SHIFT;
 }
 
 VOID VioGpuAdapter::ShmemFree(ULONGLONG offset, SIZE_T size)
 {
-    ULONG pages = (ULONG)((size + PAGE_SIZE - 1) >> PAGE_SHIFT);
+    ULONG pages = (ULONG)((size + VIOGPU_SHMEM_UNIT - 1) >> VIOGPU_SHMEM_SHIFT);
     if (pages == 0)
     {
         pages = 1;
     }
-    ULONG index = (ULONG)(offset >> PAGE_SHIFT);
+    ULONG index = (ULONG)(offset >> VIOGPU_SHMEM_SHIFT);
     KIRQL irql;
     KeAcquireSpinLock(&m_PendingCreateLock, &irql);
     if (m_ShmemBitmapBuffer != NULL && index + pages <= m_ShmemPageCount)

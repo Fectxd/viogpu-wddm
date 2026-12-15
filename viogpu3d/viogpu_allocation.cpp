@@ -1125,7 +1125,8 @@ NTSTATUS VioGpuAllocation::DxgkCreateAllocation(VioGpuAdapter *adapter, DXGKARG_
         pCreateAllocation->hResource = resource->ToHandle();
     }
 
-    allocationInfo->Alignment = 0;
+    // UTM fork: keep segment placements on 16K host pages (Apple Silicon).
+    allocationInfo->Alignment = 0x4000;
     allocationInfo->Size = (SIZE_T)resourceExchange->Size;
     allocationInfo->PitchAlignedSize = 0;
     allocationInfo->HintedBank.Value = 0;

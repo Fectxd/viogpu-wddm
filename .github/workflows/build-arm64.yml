@@ -1,0 +1,48 @@
+name: Build viogpu3d ARM64 (16K shmem)
+on:
+  push:
+    branches: [neptune]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build viogpu3d ARM64 Win11 Release
+        shell: cmd
+        run: build.bat viogpu3d ARM64 Win11 Release /Rebuild || (type build_viogpu3d_Win11_ARM64_Release.log & exit /b 1)
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build_*.log
+          if-no-files-found: ignore
+      - name: Repack v0.6 package with the rebuilt sys and test-sign it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sys = Get-ChildItem -Recurse -Filter viogpu3d.sys viogpu3d | Where-Object { $_.FullName -match 'arm64' } | Select-Object -First 1
+          if (-not $sys) { throw 'viogpu3d.sys not found' }
+          $sys.FullName
+          Invoke-WebRequest -Uri https://github.com/utmapp/viogpu-wddm/releases/download/v0.6/viogpu3d-arm64x-signed.zip -OutFile rel.zip
+          Expand-Archive rel.zip -DestinationPath rel
+          $pkg = 'rel/drivers/viogpu3d'
+          Copy-Item $sys.FullName "$pkg/viogpu3d.sys" -Force
+          Remove-Item "$pkg/viogpu3d.cat"
+          $kits = 'C:\Program Files (x86)\Windows Kits\10\bin'
+          $ver = (Get-ChildItem $kits -Directory | Where-Object Name -like '10.*' | Sort-Object Name | Select-Object -Last 1).Name
+          $env:PATH = "$kits\$ver\x86;$kits\$ver\x64;$env:PATH"
+          inf2cat /uselocaltime /driver:$pkg /os:Server10_ARM64
+          if ($LASTEXITCODE) { throw 'inf2cat failed' }
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=viogpu3d 16K test' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(5)
+          Export-Certificate -Cert $cert -FilePath "$pkg/../viogpu3d-16k-test.cer" | Out-Null
+          foreach ($f in "$pkg/viogpu3d.sys", "$pkg/viogpu3d.cat") {
+            signtool sign /fd sha256 /sha1 $cert.Thumbprint $f
+            if ($LASTEXITCODE) { throw "signtool failed on $f" }
+          }
+          Copy-Item $sys.FullName.Replace('.sys','.pdb') rel/drivers/ -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: viogpu3d-arm64-16k-testsigned
+          path: rel/drivers
