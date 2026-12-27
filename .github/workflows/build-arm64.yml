@@ -34,6 +34,12 @@ jobs:
           $pkg = 'rel/drivers/viogpu3d'
           Copy-Item $sys.FullName "$pkg/viogpu3d.sys" -Force
           Remove-Item "$pkg/viogpu3d.cat"
+          # Stamp a newer DriverVer than the v0.6 INF (11/17/2026,100.6.101.58000):
+          # with an equal version Windows keeps the installed driver.
+          $inf = "$pkg/viogpu3d.inf"
+          $drvver = "{0},100.6.102.{1}" -f (Get-Date -Format 'MM\/dd\/yyyy'), $env:GITHUB_RUN_NUMBER
+          (Get-Content $inf) -replace '^DriverVer\s*=.*$', "DriverVer = $drvver" | Set-Content $inf -Encoding ascii
+          Select-String -Path $inf -Pattern '^DriverVer'
           $kits = 'C:\Program Files (x86)\Windows Kits\10\bin'
           $ver = (Get-ChildItem $kits -Directory | Where-Object Name -like '10.*' | Sort-Object Name | Select-Object -Last 1).Name
           $env:PATH = "$kits\$ver\x86;$kits\$ver\x64;$env:PATH"
