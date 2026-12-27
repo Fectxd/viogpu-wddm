@@ -41,6 +41,12 @@
 #pragma code_seg("INIT")
 
 int nDebugLevel;
+
+// Flips dxgkrnl may queue ahead of the vsync (DXGK_DRIVERCAPS
+// MaxQueuedFlipOnVSync).  Parameters\MaxQueuedFlips, clamped to 1..3;
+// 2 lets the compositor queue its next frame while the current flip waits
+// for the vsync instead of stalling behind it.
+ULONG g_VioGpuMaxQueuedFlips = 2;
 int virtioDebugLevel;
 int bDebugPrint;
 int bBreakAlways;
@@ -107,7 +113,9 @@ static VOID VioGpuReadDriverParameters(_In_ PUNICODE_STRING pRegistryPath)
     RtlCopyMemory(path, pRegistryPath->Buffer, pRegistryPath->Length);
     RtlCopyMemory((PUCHAR)path + pRegistryPath->Length, paramsSuffix, sizeof(paramsSuffix));
 
-    RTL_QUERY_REGISTRY_TABLE query[2];
+    ULONG maxQueuedFlips = g_VioGpuMaxQueuedFlips;
+
+    RTL_QUERY_REGISTRY_TABLE query[3];
     RtlZeroMemory(query, sizeof(query));
     // DbgPrint verbosity (TRACE_LEVEL_*).  Absent or 0 keeps the
     // compiled-in level, which is silent unless DBG_VERBOSE was defined --
@@ -118,6 +126,12 @@ static VOID VioGpuReadDriverParameters(_In_ PUNICODE_STRING pRegistryPath)
     query[0].DefaultType = (REG_DWORD << RTL_QUERY_REGISTRY_TYPECHECK_SHIFT) | REG_DWORD;
     query[0].DefaultData = &defaultValue;
     query[0].DefaultLength = sizeof(defaultValue);
+    query[1].Flags = RTL_QUERY_REGISTRY_DIRECT | RTL_QUERY_REGISTRY_TYPECHECK;
+    query[1].Name = (PWSTR)L"MaxQueuedFlips";
+    query[1].EntryContext = &maxQueuedFlips;
+    query[1].DefaultType = (REG_DWORD << RTL_QUERY_REGISTRY_TYPECHECK_SHIFT) | REG_DWORD;
+    query[1].DefaultData = &g_VioGpuMaxQueuedFlips;
+    query[1].DefaultLength = sizeof(g_VioGpuMaxQueuedFlips);
 
     NTSTATUS status = RtlQueryRegistryValues(RTL_REGISTRY_ABSOLUTE, path, query, NULL, NULL);
     ExFreePoolWithTag(path, VIOGPU3D_REGPATH_TAG);
@@ -131,6 +145,11 @@ static VOID VioGpuReadDriverParameters(_In_ PUNICODE_STRING pRegistryPath)
     {
         nDebugLevel = (int)debugLevel;
     }
+    if (maxQueuedFlips >= 1 && maxQueuedFlips <= 3)
+    {
+        g_VioGpuMaxQueuedFlips = maxQueuedFlips;
+    }
+    DbgPrint(TRACE_LEVEL_WARNING, ("%s MaxQueuedFlipOnVSync=%u\n", __FUNCTION__, g_VioGpuMaxQueuedFlips));
 }
 
 extern "C" NTSTATUS DriverEntry(_In_ DRIVER_OBJECT *pDriverObject, _In_ UNICODE_STRING *pRegistryPath)

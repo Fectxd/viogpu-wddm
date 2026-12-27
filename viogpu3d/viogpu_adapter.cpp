@@ -38,6 +38,8 @@
 #include "viogpudo.tmh"
 #endif
 
+extern ULONG g_VioGpuMaxQueuedFlips; // driver.cpp
+
 // UMD<->KMD ABI (viogpum.h, mirrored in mesa's wddm_hw.h).  The sizes are the
 // same for 32- and 64-bit user mode; a change here is a protocol break.
 C_ASSERT(sizeof(VIOGPU_ADAPTERINFO) == 32);
@@ -1047,8 +1049,14 @@ NTSTATUS VioGpuAdapter::QueryAdapterInfo(_In_ CONST DXGKARG_QUERYADAPTERINFO *pQ
                 // 0 told dxgkrnl this display can't queue flips at all;
                 // windowed flip-model (composition) presents were never
                 // bound by DWM (calc/UWP splash-blank, d3dtest9 probe
-                // invisible). Allow one queued flip per vsync.
-                pDriverCaps->MaxQueuedFlipOnVSync = 1;
+                // invisible).  Queue depth: default 2 (Parameters\MaxQueuedFlips, 1..3):
+                // with 1 the compositor's next flip cannot be queued until
+                // the current one completes at the vsync, which serialises
+                // every windowed frame behind the display.  The vsync
+                // reports the latched (newest promoted) address, and dxgkrnl
+                // completes every older queued flip with it, exactly as a
+                // real CRTC that latches its last MMIO write.
+                pDriverCaps->MaxQueuedFlipOnVSync = g_VioGpuMaxQueuedFlips;
 
                 pDriverCaps->MemoryManagementCaps.SectionBackedPrimary = TRUE;
 

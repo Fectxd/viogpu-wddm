@@ -46,7 +46,12 @@ jobs:
             if ($LASTEXITCODE) { throw "signtool failed on $f" }
           }
           Copy-Item $sys.FullName.Replace('.sys','.pdb') rel/drivers/ -ErrorAction SilentlyContinue
+          # Flip-queue depth switch (read at boot by DriverEntry; 2 is the built-in default)
+          foreach ($n in 1, 2, 3) {
+            $reg = "Windows Registry Editor Version 5.00`r`n`r`n[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\VioGpu3D\Parameters]`r`n`"MaxQueuedFlips`"=dword:0000000$n`r`n"
+            [IO.File]::WriteAllText("rel/drivers/flip-queue-$n.reg", $reg, [Text.Encoding]::Unicode)
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: viogpu3d-arm64-16k-testsigned
+          name: viogpu3d-arm64-flipq-testsigned
           path: rel/drivers
